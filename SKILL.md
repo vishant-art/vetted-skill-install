@@ -48,19 +48,21 @@ It runs nothing. It prints every file with its size and whether it is executable
 
 | Check | Level | What it means |
 |---|---|---|
-| PIPE_TO_SHELL | high | `curl ... \| sh` or `\| python`. Code you never see runs straight away. |
+| PIPE_TO_SHELL | high | `curl ... \| sh`, `\| python`, `bash <(curl ...)` or `sh -c "$(curl ...)"`. Code you never see runs straight away. |
 | SUDO | high | Asks for admin rights. A skill almost never needs them. |
 | EVAL_EXEC | high | `eval`, `exec`, `os.system`, `shell=True`. Read what string goes in. |
 | BASE64_BLOB | high | A long encoded string. Decode it and read it. |
 | HOME_WRITE | high | Writes to shell profiles, `.ssh`, cloud credentials or Claude settings. |
 | NPM_LIFECYCLE | high | `postinstall` and similar scripts that run on `npm install`. |
 | BINARY | high | A compiled file you cannot read. Ask why it is there. |
+| SYMLINK | high if it points outside the folder, else medium | A link to another file. One pointing at `~/.aws` or `~/.ssh` gets copied and zipped with the skill. |
 | HOOK_OR_SETTINGS | medium | Adds hooks or edits settings, so it runs on every tool call or prompt. |
 | SECRET_READ | medium | Reads keys or tokens. Check where they go. |
 | PAID_API | medium | Calls a paid service (speech, voice, image, video, LLM). |
 | DOWNLOAD / PACKAGE_INSTALL | medium | Fetches files or installs packages at run time. |
 | DELETE | medium | `rm -rf` or a tree delete. Check the path cannot be empty or `/`. |
 | NETWORK | low | Any URL. Check each domain is one you expect. |
+| CHMOD | low | Changes file permissions. Check which file and why. |
 
 Exit code 1 only means "there are lines to read". A clean scan does not mean safe. Plenty of harmful code matches none of these patterns.
 

@@ -21,8 +21,10 @@ import argparse, json, os, re, sys
 CHECKS = [
     ("PIPE_TO_SHELL", "high", r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b"),
     ("PIPE_TO_SHELL", "high", r"(curl|wget)[^\n|]*\|\s*python"),
+    ("PIPE_TO_SHELL", "high", r"\b(ba|z)?sh\s+<\(\s*(curl|wget)"),
+    ("PIPE_TO_SHELL", "high", r"\b(ba|z)?sh\s+-c\s+[\"']?\$\(\s*(curl|wget)"),
     ("SUDO", "high", r"\bsudo\s"),
-    ("EVAL_EXEC", "high", r"\beval\s*\(|\bexec\s*\(|\bsubprocess\.[a-z_]+\([^)]*shell\s*=\s*True|os\.system\("),
+    ("EVAL_EXEC", "high", r"\beval\s*\(|\bexec\s*\(|\bshell\s*=\s*True|os\.system\("),
     ("BASE64_BLOB", "high", r"[A-Za-z0-9+/]{200,}={0,2}"),
     ("HOME_WRITE", "high", r"(~|\$HOME|os\.path\.expanduser)[^\n]*(\.bashrc|\.zshrc|\.profile|\.ssh|\.claude/settings|\.aws|\.config)"),
     ("HOOK_OR_SETTINGS", "medium", r"settings\.json|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit"),
@@ -36,8 +38,12 @@ CHECKS = [
     ("CHMOD", "low", r"\bchmod\s"),
 ]
 
-TEXT_EXT = {".md", ".py", ".sh", ".zsh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".json",
-            ".yaml", ".yml", ".toml", ".txt", ".cfg", ".ini", ".rb", ".pl", ".ps1", ".bat", ""}
+TEXT_EXT = {".md", ".py", ".sh", ".zsh", ".bash", ".fish", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx",
+            ".html", ".htm", ".vue", ".svelte", ".php", ".lua", ".go", ".rs", ".swift", ".json",
+            ".yaml", ".yml", ".toml", ".txt", ".cfg", ".ini", ".rb", ".pl", ".ps1", ".bat", ".cmd",
+            ".xml", ".plist", ".env", ""}
+BINARY_EXT = (".so", ".dylib", ".exe", ".dll", ".bin", ".wasm", ".pyc", ".node", ".jar", ".class")
+BINARY_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 LICENCE_NAMES = ("license", "licence", "copying")
 
@@ -84,6 +90,13 @@ def main():
         for fn in sorted(fns):
             path = os.path.join(dp, fn)
             rel = os.path.relpath(path, root)
+            if os.path.islink(path):
+                target = os.readlink(path)
+                files.append({"file": rel, "bytes": 0, "executable": False})
+                inside = os.path.realpath(path).startswith(os.path.realpath(root) + os.sep)
+                flags.append({"file": rel, "line": 0, "check": "SYMLINK", "level": "medium" if inside else "high",
+                              "text": f"symlink to {target}" + ("" if inside else " (outside the folder: not read)")})
+                continue
             try:
                 st = os.stat(path)
             except OSError:
@@ -96,7 +109,12 @@ def main():
                 except OSError:
                     pass
             if not is_text(path):
-                if fn.endswith((".so", ".dylib", ".exe", ".bin", ".wasm", ".pyc")):
+                try:
+                    with open(path, "rb") as f:
+                        head = f.read(4)
+                except OSError:
+                    head = b""
+                if fn.lower().endswith(BINARY_EXT) or head.startswith(BINARY_MAGIC) or execu:
                     flags.append({"file": rel, "line": 0, "check": "BINARY", "level": "high",
                                   "text": "compiled binary: cannot be read, ask why it is there"})
                 continue
